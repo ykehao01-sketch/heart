@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<title>爱心</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #000;
+    overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: #000;
+  }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  /* ===== 与原 tkinter 代码一致的设计参数 ===== */
+  const DESIGN_W = 640;
+  const DESIGN_H = 480;
+  const CENTER_X = DESIGN_W / 2;
+  const CENTER_Y = DESIGN_H / 2;
+  const IMAGE_ENLARGE = 11;
+  const HEART_COLOR = '#FF99CC';
+  const FRAME_MS = 160;      // 对应原代码 main.after(160, ...)
+  const FRAME_COUNT = 20;    // 对应原代码 generate_frame=20
+
+  /* 爱心图形在 640×480 设计坐标中的实际视觉中心 */
+  const ART_CENTER_Y = 268;
+  /* 屏幕适配基准：数值越小，显示越大 */
+  const FIT_W = 420;
+  const FIT_H = 380;
+
+  const randInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+
+  function heartFunction(t, shrinkRatio = IMAGE_ENLARGE) {
+    let x = 16 * Math.pow(Math.sin(t), 3);
+    let y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+    x *= shrinkRatio;
+    y *= shrinkRatio;
+    return [Math.trunc(x + CENTER_X), Math.trunc(y + CENTER_Y)];
+  }
+
+  function scatterInside(x, y, beta = 0.15) {
+    const ratioX = -beta * Math.log(Math.random());
+    const ratioY = -beta * Math.log(Math.random());
+    return [x - ratioX * (x - CENTER_X), y - ratioY * (y - CENTER_Y)];
+  }
+
+  function shrink(x, y, ratio) {
+    const force = -1 / Math.pow((x - CENTER_X) ** 2 + (y - CENTER_Y) ** 2, 0.6);
+    return [
+      x - ratio * force * (x - CENTER_X),
+      y - ratio * force * (y - CENTER_Y)
+    ];
+  }
+
+  /* 原代码 curve(p) = 2 * (2*sin(4p)) / (2π) */
+  const curve = (p) => 2 * (2 * Math.sin(4 * p)) / (2 * Math.PI);
+
+  function calcPosition(x, y, ratio) {
+    const force = 1 / Math.pow((x - CENTER_X) ** 2 + (y - CENTER_Y) ** 2, 0.520);
+    const dx = ratio * force * (x - CENTER_X) + randInt(-1, 1);
+    const dy = ratio * force * (y - CENTER_Y) + randInt(-1, 1);
+    return [x - dx, y - dy];
+  }
+
+  /* ===== 生成点集（对应 Heart.build / Heart.calc） ===== */
+  const points = new Map();
+  const edgeDiffusionPoints = [];
+  const centerDiffusionPoints = [];
+  const allPoints = [];
+
+  function build(number) {
+    for (let i = 0; i < number; i++) {
+      const t = Math.random() * 2 * Math.PI;
+      const [x, y] = heartFunction(t);
+      points.set(`${x},${y}`, [x, y]);
+    }
+
+    const list = [...points.values()];
+    for (const [px, py] of list) {
+      for (let i = 0; i < 3; i++) {
+        edgeDiffusionPoints.push(scatterInside(px, py, 0.05));
+      }
+    }
+    for (let i = 0; i < 4000; i++) {
+      const [px, py] = list[randInt(0, list.length - 1)];
+      centerDiffusionPoints.push(scatterInside(px, py, 0.17));
+    }
+  }
+
+  function calc(frame) {
+    const p = (frame / 10) * Math.PI;
+    const ratio = 10 * curve(p);
+    const haloRadius = Math.trunc(4 + 6 * (1 + curve(p)));
+    const haloNumber = Math.trunc(3000 + 4000 * Math.abs(curve(p) ** 2));
+    const all = [];
+    const haloSeen = new Set();
+
+    /* 光环 */
+    for (let i = 0; i < haloNumber; i++) {
+      const t = Math.random() * 2 * Math.PI;
+      let [x, y] = heartFunction(t, 11.6);
+      [x, y] = shrink(x, y, haloRadius);
+      const key = `${x},${y}`;
+      if (!haloSeen.has(key)) {
+        haloSeen.add(key);
+        all.push([
+          x + randInt(-14, 14),
+          y + randInt(-14, 14),
+          [1, 2, 2][randInt(0, 2)]
+        ]);
+      }
+    }
+    /* 轮廓 */
+    for (const [px, py] of points.values()) {
+      const [x, y] = calcPosition(px, py, ratio);
+      all.push([x, y, randInt(1, 3)]);
+    }
+    /* 边缘扩散 */
+    for (const [px, py] of edgeDiffusionPoints) {
+      const [x, y] = calcPosition(px, py, ratio);
+      all.push([x, y, randInt(1, 2)]);
+    }
+    /* 中心扩散 */
+    for (const [px, py] of centerDiffusionPoints) {
+      const [x, y] = calcPosition(px, py, ratio);
+      all.push([x, y, randInt(1, 2)]);
+    }
+
+    allPoints[frame] = all;
+  }
+
+  build(2000);
+  for (let frame = 0; frame < FRAME_COUNT; frame++) calc(frame);
+
+  /* ===== 渲染 ===== */
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+  let scale = 1;
+  let offsetX = 0;
+  let offsetY = 0;
+  let dpr = 1;
+  let lastRendered = 0;
+
+  function render(frameIndex) {
+    lastRendered = frameIndex;
+    const all = allPoints[frameIndex % FRAME_COUNT];
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+
+    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * offsetX, dpr * offsetY);
+    ctx.fillStyle = HEART_COLOR;
+    for (let i = 0; i < all.length; i++) {
+      const [x, y, size] = all[i];
+      ctx.fillRect(x, y, size, size);
+    }
+  }
+
+  function resize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    scale = Math.min(w / FIT_W, h / FIT_H);
+    offsetX = w / 2 - CENTER_X * scale;
+    offsetY = h / 2 - ART_CENTER_Y * scale;
+    render(lastRendered);
+  }
+
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => setTimeout(resize, 100));
+
+  resize();
+
+  /* ===== 动画循环：每 160ms 换一帧 ===== */
+  let frame = 1;
+  let lastTime = 0;
+  function tick(ts) {
+    if (!lastTime) lastTime = ts;
+    if (ts - lastTime >= FRAME_MS) {
+      lastTime = ts;
+      render(frame);
+      frame++;
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
